@@ -166,9 +166,13 @@ class MouseTrackingState:
 
     @property
     def paste_runs_lines(self) -> bool:
-        """Whether each pasted line break reaches the remote as Enter: it has
-        no bracketed paste, and no full-screen program takes the text."""
-        return not self._paste_modes
+        """Whether each pasted line break reaches the remote as Enter.
+
+        Only bracketed paste proves the remote takes a paste as text. A
+        full-screen program does not: the alternate screen changes how the
+        display is drawn, not whether a shell behind it runs each line.
+        """
+        return _BRACKETED_PASTE_MODE not in self._paste_modes
 
     def forget_paste_modes(self) -> None:
         """The emulator was reset and frames no paste until asked again."""
