@@ -1847,7 +1847,7 @@ class ConnectionApplicationService:
 
         host = rendered.connection_id
         root = Path(str(self._repository.root_config_path))
-        file = "" if Path(rendered.target) == root else str(rendered.target)
+        file = "" if Path(str(rendered.target)).resolve() == root.resolve() else str(rendered.target)
         own = tuple(
             SshConfigOwnLine(line=line, key=keyword, value=value)
             for line, keyword, value in own_option_lines(rendered.text, host)

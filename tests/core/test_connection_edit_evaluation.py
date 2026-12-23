@@ -71,6 +71,32 @@ def test_an_option_inherited_from_a_later_host_star_says_where_it_comes_from(tmp
     assert root.read_text() == saved                          # nothing written
 
 
+def test_evaluation_reads_the_root_config_through_a_symlinked_path(tmp_path):
+    """#1406: a symlinked config path must not hide inherited directives."""
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+    root = link / "ssh_config"
+    root.write_text(
+        "Host *\n    Compression yes\n\nHost h\n    HostName 192.0.2.1\n",
+        encoding="utf-8",
+    )
+    repository = ConnectionRepository(
+        ssh_store=SshConfigStore(root, isolated=True),
+        state_path=real / "connections.json",
+        legacy_config_path=real / "config.json",
+        isolated=True,
+    )
+    service = ConnectionApplicationService(repository, client_name="test")
+    result = service.evaluate_connection_edit(
+        EvaluateConnectionEditRequest(connection_id="h")
+    )
+    assert result.refusal is None
+    assert result.evaluation.evaluated
+    assert _values(result.evaluation)["compression"] == "yes"
+
+
 def test_an_own_line_an_earlier_block_beats_is_shadowed(tmp_path):
     service, repo, root = _service(
         tmp_path,

@@ -300,7 +300,7 @@ class WrittenSnapshot:
 
 
 def _same(first: str, second: str) -> bool:
-    return os.path.abspath(first) == os.path.abspath(second)
+    return os.path.realpath(first) == os.path.realpath(second)
 
 
 def _write_private(path: str, text: str) -> None:
@@ -337,7 +337,7 @@ def take_snapshot(
     :class:`SnapshotError` for what cannot be copied faithfully."""
     from .ssh_config_effective import _include_children
 
-    if target_path is None:
+    if target_path is None or _same(target_path, root_path):
         snapshot = ConfigSnapshot(root_text=text, root_path=os.path.abspath(root_path))
     else:
         try:
