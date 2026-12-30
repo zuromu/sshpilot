@@ -192,3 +192,26 @@ def test_a_longer_configured_client_timeout_is_never_shortened():
     assert client._default_timeout_for("connections.store_password") == (
         SECRET_BACKEND_REQUEST_TIMEOUT * 2
     )
+
+
+def test_export_secret_backup_scales_timeout_when_mirroring_logins(monkeypatch):
+    from sshpilot.api.transport import codec
+
+    for name in dir(codec):
+        if name.endswith("_from_wire"):
+            monkeypatch.setattr(codec, name, lambda _result: SimpleNamespace())
+
+    client, calls = _client_for_recording()
+    client.export_secret_backup(destination="/tmp/backup.spbk", mirror_logins=True)
+
+    _method, _params, kwargs = calls[0]
+    assert _method == "secrets.transfer.export"
+    assert kwargs.get("request_timeout") == SECRET_TRANSFER_IMPORT_REQUEST_TIMEOUT
+
+
+def test_export_secret_backup_timeout_does_not_kill_transport():
+    # A slow export (e.g. mirroring many logins) must not tear down the whole
+    # daemon transport when it exceeds the request budget.
+    from sshpilot.api.daemon_client import ABANDON_ON_TIMEOUT_METHODS
+
+    assert "secrets.transfer.export" in ABANDON_ON_TIMEOUT_METHODS

@@ -1348,9 +1348,16 @@ class BitwardenBackend(SecretBackend):
         just keeps local data current for next launch. Best-effort."""
         def _bg():
             try:
-                self._run(["sync"], token=token)
+                res = self._run(["sync"], token=token)
             except Exception as exc:
                 logger.debug("bw background sync failed: %s", exc)
+                return
+            if getattr(res, "returncode", 1) == 0:
+                # Sync refreshed the local vault; drop the cached folder id so a later
+                # resolution sees server-side folder changes (e.g. a deleted/recreated
+                # sshPilot folder) instead of a stale pre-sync answer.
+                with self._lock:
+                    self._folder_id = None
         threading.Thread(target=_bg, daemon=True).start()
 
     def lock(self) -> None:
@@ -1407,14 +1414,31 @@ class BitwardenBackend(SecretBackend):
             item.setdefault("secureNote", {"type": 0})
             res = self._run(["edit", "item", item["id"]], token=token,
                             input_bytes=self._encode(item))
-            return item["id"] if res.returncode == 0 else None
+            if res.returncode != 0:
+                logger.error("bw edit secure note failed: %s", self._failure_detail(res))
+                return None
+            return item["id"]
         item = {"type": 2, "name": name, "notes": content, "secureNote": {"type": 0}}
         fid = self._ensure_folder_id(token)
         if fid:
             item["folderId"] = fid
         res = self._run(["create", "item"], token=token, input_bytes=self._encode(item))
         if res.returncode != 0:
-            return None
+            detail = self._failure_detail(res)
+            logger.error("bw create secure note failed: %s", detail)
+            if fid:
+                # The cached folder id can be stale (e.g. the folder was deleted server-side
+                # while local data.json was still unsynced). Drop it and retry once without the
+                # folder so a backup is not blocked by a missing folder.
+                with self._lock:
+                    self._folder_id = None
+                item.pop("folderId", None)
+                res = self._run(["create", "item"], token=token, input_bytes=self._encode(item))
+                if res.returncode != 0:
+                    logger.error("bw create secure note retry failed: %s", self._failure_detail(res))
+                    return None
+            else:
+                return None
         created = json.loads(res.stdout.decode("utf-8", "replace") or "{}")
         return created.get("id") if isinstance(created, dict) else None
 

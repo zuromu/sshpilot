@@ -493,6 +493,7 @@ BULK_CHANGE_METHODS = frozenset({
 # where a timeout means the daemon is unresponsive and the transport is failed.
 ABANDON_ON_TIMEOUT_METHODS = (
     SFTP_FILE_METHODS | SFTP_REMOTE_METHODS | SSH_CONFIG_QUERY_METHODS
+    | frozenset({"secrets.transfer.export"})
 )
 # Bound on remembered abandoned request ids, so a daemon that never answers
 # cannot grow this set without limit.
@@ -2782,10 +2783,15 @@ class DaemonClient:
             "options": dict(options or {}),
             "mirror_logins": bool(mirror_logins),
         }
+        request_timeout = (
+            SECRET_TRANSFER_IMPORT_REQUEST_TIMEOUT
+            if mirror_logins
+            else SECRET_INTERACTION_REQUEST_TIMEOUT
+        )
         result = self._request(
             "secrets.transfer.export",
             params,
-            request_timeout=SECRET_INTERACTION_REQUEST_TIMEOUT,
+            request_timeout=request_timeout,
         )
         try:
             from sshpilot.api.transport.codec import secret_transfer_result_from_wire

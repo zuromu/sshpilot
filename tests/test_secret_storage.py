@@ -1726,6 +1726,63 @@ def test_bitwarden_secure_note_filed_in_sshpilot_folder(monkeypatch):
     assert note.get('type') == 2
 
 
+def test_bitwarden_secure_note_retries_when_cached_folder_is_stale(monkeypatch, caplog):
+    # A folder id cached from unsynced local data can point at a folder that no longer
+    # exists server-side. The create must not fail silently: log the bw error and retry
+    # once without the stale folder id so the backup still lands.
+    fake = FakeBw(status="unlocked", items=[], folders=[{"id": "STALE", "name": "sshPilot"}])
+    b = _make_backend(monkeypatch, fake)
+    monkeypatch.setenv('BW_SESSION', 'TOK')
+    b._folder_id = "STALE"  # simulate a stale cached folder id
+
+    real_run = fake.run
+
+    def run(argv, **k):
+        cmd, _ = FakeBw._bw_command(argv)
+        if cmd[:2] == ['create', 'item']:
+            item = json.loads(base64.b64decode(k['input']).decode())
+            if item.get('folderId') == 'STALE':
+                return _Result(1, b'', b'Folder STALE not found.')
+        return real_run(argv, **k)
+
+    monkeypatch.setattr(ss.subprocess, 'run', run)
+
+    with caplog.at_level("ERROR"):
+        item_id = b.create_or_update_secure_note("sshPilot Backup X", "SSHPILOT-BACKUP-v1\n...")
+
+    assert item_id
+    note = next(i for i in fake.items if i.get('id') == item_id)
+    assert note.get('type') == 2
+    assert 'folderId' not in note
+    assert b._folder_id is None  # stale cache dropped so it can be resolved fresh
+    assert any('Folder STALE not found.' in r.message for r in caplog.records)
+
+
+def test_bitwarden_secure_note_edit_failure_logs_detail(monkeypatch, caplog):
+    fake = FakeBw(status="unlocked", items=[
+        {"id": "N1", "type": 2, "name": "sshPilot Backup X", "notes": "Saved by SSH Pilot",
+         "secureNote": {"type": 0}},
+    ], folders=[])
+    b = _make_backend(monkeypatch, fake)
+    monkeypatch.setenv('BW_SESSION', 'TOK')
+
+    real_run = fake.run
+
+    def run(argv, **k):
+        cmd, _ = FakeBw._bw_command(argv)
+        if cmd[:2] == ['edit', 'item']:
+            return _Result(1, b'', b'Vault is locked.')
+        return real_run(argv, **k)
+
+    monkeypatch.setattr(ss.subprocess, 'run', run)
+
+    with caplog.at_level("ERROR"):
+        item_id = b.create_or_update_secure_note("sshPilot Backup X", "new")
+
+    assert item_id is None
+    assert any('Vault is locked.' in r.message for r in caplog.records)
+
+
 def _attachment_backend(monkeypatch, tmp_path, fake):
     monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path / 'data'))
     b = _make_backend(monkeypatch, fake)
