@@ -1043,7 +1043,7 @@ class OmniSearchController:
         self.entry.add_css_class("omni-search-entry")
         self.entry.connect("search-changed", self._on_search_changed)
         self.entry.connect("activate", lambda *_args: self.activate_selected())
-        self.entry.connect("stop-search", lambda *_args: self.dismiss())
+        self.entry.connect("stop-search", lambda *_args: self.dismiss(clear=True))
         key = Gtk.EventControllerKey()
         key.connect("key-pressed", self._on_entry_key)
         self.entry.add_controller(key)
